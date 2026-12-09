@@ -26,6 +26,9 @@ Arranger lets you put every plugin exactly where you want it by dragging, and ke
   disappears, and never off the bar.
 - **Arrow keys:** a selected plugin moves one place at a time, into the next area at the end of its own; a selected
   Short bar moves a pixel at a time (ten with Shift).
+- **The centre in Titan's menus too:** "Display in Centre" sits under Titan's "Display on Right Side" in a plugin's
+  right-click menu, and Titan's Shift Left and Shift Right (Titan Panel [Spacer]'s Move Left and Move Right) carry
+  on into the centre at the end of a side, without arranging.
 - **Revert:** puts every plugin and Short bar back where it was when you started arranging.
 
 Every plugin Titan shows can be arranged: Titan's own, third-party Titan plugins and LibDataBroker plugins alike.
@@ -63,7 +66,12 @@ switch for whether Edit Mode starts arranging.
   at its nearest end; Titan lays out any value.
 - The Centre slider is grey until a plugin is in a centre area: drag one to the middle of a bar, where the bar says
   Centre while you arrange.
-- Combat stops arranging, and it cannot start in combat.
+- Combat stops arranging, and it cannot start in combat. If Titan lays its plugins out again during a fight (a
+  plugin that appears mid-fight, for one), Arranger puts the centre and margins straight back, unless a plugin has
+  a secure frame anchored to it; then they come back when the fight ends.
+- Titan keeps a layout per Titan profile, and names the profile after your character and realm. If the realm name
+  the game reports changes, Titan starts a new profile and your plugins look reset; the old layout is still there
+  under Titan's Profiles.
 - Bars set to auto-hide stay out while you arrange, so you can drop plugins on them. When you finish, each one
   slides away again as soon as the mouse is off it.
 - Arranger keeps Titan's own "Lock Buttons" option ticked while you are not arranging. If you remove Arranger, untick

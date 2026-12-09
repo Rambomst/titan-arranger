@@ -3,7 +3,7 @@
 -- Titan bar strip with the plugin's icon and name as the title.
 local _, ns = ...
 
-local T, Model, L = ns.Titan, ns.Model, ns.L
+local T, L = ns.Titan, ns.L
 
 local Popup = {}
 ns.Popup = Popup
@@ -19,27 +19,6 @@ local OPTIONS = {
 	{ var = "ShowColoredText", label = L.SHOW_COLOURED },
 }
 local SIDES = { { "left", L.LEFT }, { "center", L.CENTER }, { "right", L.RIGHT } }
-
-local function moveToSide(id, side)
-	local buttons, locations = T.Buttons(), T.Locations()
-	local center = ns.A:CenterFlags()
-	local m = Model.Build(buttons, locations, function(pid)
-		return T.SideOf(pid, center)
-	end)
-	local bar = Model.Find(m, id)
-	if not bar then
-		return
-	end
-	local function visible(pid)
-		return pid ~= id and T.IsOnScreen(pid)
-	end
-	-- The inner end of the new side, next to the middle, as Titan's own checkbox does it.
-	Model.Move(m, id, bar, side, #Model.Visible(m, bar, side, visible) + 1, visible)
-	Model.Write(m, buttons, locations)
-	ns.A:SetSide(id, side)
-	T.Relayout("side " .. tostring(id))
-	ns.A:Changed()
-end
 
 local function build()
 	local f = CreateFrame("Frame", "TitanArrangerPopup", UIParent)
@@ -78,7 +57,7 @@ local function build()
 		b:SetText(s[2])
 		b:SetPoint("TOPLEFT", PAD + (i - 1) * (w + 4), -64)
 		b:SetScript("OnClick", function()
-			moveToSide(f.id, s[1])
+			ns.A:MoveToSide(f.id, s[1])
 		end)
 		b.side = s[1]
 		f.sides[i] = b

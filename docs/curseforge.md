@@ -24,6 +24,8 @@ plugin exactly where you want it by dragging, and keeps it there.
   below zero to pull it closer to its neighbour.
 - **Fits in:** the panel and popup look like Edit Mode's windows, titled with a Titan bar in your skin or colour.
 - **Arrow keys** move a selected plugin one place, or a selected Short bar one pixel.
+- **The centre in Titan's menus:** "Display in Centre" sits under Titan's "Display on Right Side", and Titan's
+  Shift Left and Shift Right (Spacer's Move Left and Move Right) step into and out of the centre.
 - **Revert** undoes everything since arranging started.
 
 Works with every plugin Titan shows: Titan's own, third-party Titan plugins and LibDataBroker plugins. Your layout

@@ -1,5 +1,17 @@
 # Changelog
 
+## v1.1.0
+
+- Titan's right-click menus now offer the centre: "Display in Centre" sits right under Titan's "Display on Right
+  Side" in a plugin's menu, in each plugin of a bar's Plugins menu, and in Titan Panel [Spacer]'s menu. Before, a
+  centre plugin showed there as a left one, and no menu could put a plugin in the centre.
+- Titan's Shift Left and Shift Right, which Titan Panel [Spacer]'s Move Left and Move Right use, now step into and
+  out of the centre at the end of a side, as the arrow keys do while arranging. Before, they did nothing at either
+  edge of the centre.
+- When Titan lays its plugins out again during combat (a plugin that appears mid-fight, a UI scale change), centre
+  plugins and margins stay where they are. Before, centre plugins sat next to the left ones until the fight ended.
+  Titan's own placing of the left side, which it skips in combat, now also comes back after the fight.
+
 ## v1.0.0
 
 First release.

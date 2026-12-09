@@ -280,26 +280,61 @@ function A:IsArranging()
 	return self.arranging
 end
 
--- One place left or right on screen, for the arrow keys.
-function A:Step(id, dir)
-	if not self.arranging or InCombatLockdown() then
-		return
-	end
-	local buttons, locations = T.Buttons(), T.Locations()
-	local center = self:CenterFlags()
-	local m = Model.Build(buttons, locations, function(pid)
+local function buildModel()
+	local center = A:CenterFlags()
+	return Model.Build(T.Buttons(), T.Locations(), function(pid)
 		return T.SideOf(pid, center)
 	end)
+end
+
+-- One place left or right on screen; past the end of its area a plugin goes on into the next one. The arrow keys use
+-- it while arranging, and so do Titan's Shift Left and Shift Right at any time (see Init).
+function A:Move(id, dir)
+	if not self.active or not T.Ready() then
+		return false
+	end
+	local m = buildModel()
 	local bar, side, k = Model.StepTarget(m, id, dir, T.IsOnScreen, T.IsPinnedRight(id))
 	if not bar then
-		return
+		return false
 	end
 	Model.Move(m, id, bar, side, k, function(pid)
 		return pid ~= id and T.IsOnScreen(pid)
 	end)
-	Model.Write(m, buttons, locations)
+	Model.Write(m, T.Buttons(), T.Locations())
 	self:SetSide(id, side)
 	T.Relayout("step " .. tostring(id))
+	self:Changed()
+	return true
+end
+
+function A:Step(id, dir)
+	if self.arranging and not InCombatLockdown() then
+		self:Move(id, dir)
+	end
+end
+
+-- Moves a plugin to another area of its bar, landing at the end nearest where it was, as Titan's Display on Right
+-- Side lands at the inner end of the other side. A plugin on no bar only takes the side, for when it is shown again.
+function A:MoveToSide(id, side)
+	if not self.active or not T.Ready() or (side ~= "right" and T.IsPinnedRight(id)) then
+		return
+	end
+	local m = buildModel()
+	local bar, from = Model.Find(m, id)
+	if bar and from ~= side then
+		local function visible(pid)
+			return pid ~= id and T.IsOnScreen(pid)
+		end
+		local k = #Model.Visible(m, bar, side, visible) + 1
+		if side == "center" and from == "left" then
+			k = 1
+		end
+		Model.Move(m, id, bar, side, k, visible)
+		Model.Write(m, T.Buttons(), T.Locations())
+	end
+	self:SetSide(id, side)
+	T.Relayout("side " .. tostring(id))
 	self:Changed()
 end
 
@@ -330,10 +365,12 @@ function A:OnTitanLayout()
 			end
 		end
 		ns.Plugin.PlaceOnce()
+		-- Plugin libraries load after Arranger, and LibStub may swap one for a newer copy later.
+		ns.Plugin.HookElibMenus()
 		if ns.Layout.Normalize() then
 			T.Relayout("order")
 		end
-		ns.Layout.Apply()
+		ns.Layout.Apply(true)
 		if self.arranging then
 			ns.Overlays.Refresh()
 			ns.Panel.Refresh()
@@ -369,6 +406,20 @@ function A:Init()
 			ns.Layout.Apply()
 		end
 	end)
+	-- Titan's Shift Left and Shift Right (its options' Plugins page, and plugin menus such as Titan Panel [Spacer]'s
+	-- Move Left and Move Right) swap a plugin with its neighbour on its own side, and Titan's sides are only left and
+	-- right: at either edge of the centre they changed nothing. Arranger's step goes on into the next area. Titan
+	-- also keeps the two under older global names, which plugins call.
+	for name, dir in pairs({ ShiftLeft = -1, ShiftRight = 1 }) do
+		if type(Titan_G.plugins[name]) == "function" then
+			local function shift(id)
+				A:Move(id, dir)
+			end
+			Titan_G.plugins[name] = shift
+			_G["TitanUtils_ShiftButtonOnBar" .. (dir < 0 and "Left" or "Right")] = shift
+		end
+	end
+	ns.Plugin.HookTitanMenus()
 	-- While arranging, Titan's auto-hide timer is stopped as soon as it starts, and a bar Titan hides again (a zone
 	-- change, its pin, its options) comes straight back.
 	if type(Titan_G.bars.HideTimers) == "function" then
@@ -441,7 +492,7 @@ events:SetScript("OnEvent", function(self, event, arg)
 		end
 	elseif event == "PLAYER_REGEN_ENABLED" then
 		if ns.Layout.Pending() then
-			ns.Layout.Apply()
+			ns.Layout.AfterCombat()
 		end
 	end
 end)

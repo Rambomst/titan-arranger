@@ -1,5 +1,6 @@
 -- Arranger's own Titan plugin, the Arranger button on the bar. Click it to start or stop arranging; its menu has the
--- same choices as the panel. Every Titan bar's right-click menu also gets an "Arrange plugins" line.
+-- same choices as the panel. Every Titan bar's right-click menu also gets an "Arrange plugins" line, and wherever a
+-- menu has Titan's "Display on Right Side" for a plugin, "Display in Centre" comes right after it.
 local addonName, ns = ...
 
 local T, L = ns.Titan, ns.L
@@ -124,4 +125,128 @@ function Plugin.PlaceOnce()
 			return
 		end
 	end
+end
+
+-- The centre in Titan's menus. Titan offers a plugin's side as one checkbox, "Display on Right Side" (ticked right,
+-- unticked left), so a centre plugin read as a left one there and no menu could put a plugin in the centre. Arranger's
+-- "Display in Centre" goes right after Titan's checkbox in each kind of menu that has it: a plugin's right-click
+-- menu, each plugin in a bar's Plugins menu, the older dropdown menus, and the Elib menus Titan Panel [Spacer] uses.
+
+-- Titan's own label, which is how Arranger finds its checkbox.
+local function rightSideLabel()
+	local AceLocale = LibStub and LibStub("AceLocale-3.0", true)
+	local loc = AceLocale and AceLocale:GetLocale("Titan", true)
+	return type(loc) == "table" and rawget(loc, "TITAN_CLOCK_MENU_DISPLAY_ON_RIGHT_SIDE") or nil
+end
+Plugin.RightSideLabel = rightSideLabel
+
+local function offersCentre(id)
+	return T.IsRegistered(id) and not T.IsPinnedRight(id)
+end
+
+function Plugin.IsCentre(id)
+	return ns.A:CenterFlags()[id] and not Titan_G.plugins.ToRight(id) and true or false
+end
+
+-- Ticked, the plugin moves into the centre; unticked, out to the left, as unticking Titan's checkbox does.
+function Plugin.ToggleCentre(id)
+	ns.A:MoveToSide(id, Plugin.IsCentre(id) and "left" or "center")
+end
+
+-- Blizzard's menus, which Titan builds its own with: the menu description's CreateCheckbox is wrapped so Arranger's
+-- checkbox is made right after Titan's. A description is made afresh for every menu, so the wrapper stays on it.
+local watched = setmetatable({}, { __mode = "k" })
+
+local function watchCheckboxes(owner, id)
+	local label = rightSideLabel()
+	local create = type(owner) == "table" and owner.CreateCheckbox
+	if watched[owner] or not label or type(create) ~= "function" or not offersCentre(id) then
+		return
+	end
+	watched[owner] = true
+	owner.CreateCheckbox = function(self, text, ...)
+		local description = create(self, text, ...)
+		if text == label then
+			create(self, L.DISPLAY_IN_CENTRE, function()
+				return Plugin.IsCentre(id)
+			end, function()
+				Plugin.ToggleCentre(id)
+			end)
+		end
+		return description
+	end
+end
+
+function Plugin.HookTitanMenus()
+	local TM = Titan_Menu
+	if type(TM) == "table" and type(TM.AddContextMenu) == "function" then
+		-- Titan adds a plugin's Display on Right Side after the plugin's own generator, on the same description.
+		local addContextMenu = TM.AddContextMenu
+		TM.AddContextMenu = function(owner, generator, ...)
+			local id = type(owner) == "table" and type(owner.registry) == "table" and owner.registry.id
+			if id and type(generator) == "function" then
+				local own = generator
+				generator = function(frame, root, ...)
+					watchCheckboxes(root, id)
+					return own(frame, root, ...)
+				end
+			end
+			return addContextMenu(owner, generator, ...)
+		end
+	end
+	if type(TM) == "table" and type(TM.AddControlVars) == "function" then
+		local addControlVars = TM.AddControlVars
+		TM.AddControlVars = function(owner, id, ...)
+			watchCheckboxes(owner, id)
+			return addControlVars(owner, id, ...)
+		end
+	end
+	-- The older dropdown menus add Titan's checkbox through this function, so Arranger's can go straight after it.
+	if
+		type(TitanPanelRightClickMenu_AddToggleRightSide) == "function"
+		and type(TitanPanelRightClickMenu_AddButton) == "function"
+	then
+		hooksecurefunc("TitanPanelRightClickMenu_AddToggleRightSide", function(id, level)
+			local plugin = Titan_G.plugins.Get(id)
+			if
+				offersCentre(id)
+				and plugin
+				and plugin.controlVariables
+				and plugin.controlVariables.DisplayOnRightSide
+			then
+				TitanPanelRightClickMenu_AddButton({
+					text = L.DISPLAY_IN_CENTRE,
+					checked = Plugin.IsCentre(id),
+					func = function()
+						Plugin.ToggleCentre(id)
+					end,
+				}, level or 1)
+			end
+		end)
+	end
+end
+
+-- Elib, Eliote's library for Titan plugins, builds its menus with its own copy of the dropdown code. A plugin that
+-- builds its own menu with it, as Titan Panel [Spacer] does, passes its id with Titan's checkbox as arg1.
+local elibHooked
+
+function Plugin.HookElibMenus()
+	local menu = LibStub and LibStub("ElioteDropDownMenu-1.0", true)
+	local add = type(menu) == "table" and menu.UIDropDownMenu_AddButton
+	if type(add) ~= "function" or add == elibHooked then
+		return
+	end
+	hooksecurefunc(menu, "UIDropDownMenu_AddButton", function(info, level)
+		local id = type(info) == "table" and info.arg1
+		if id and info.text == rightSideLabel() and offersCentre(id) then
+			menu.UIDropDownMenu_AddButton({
+				text = L.DISPLAY_IN_CENTRE,
+				checked = Plugin.IsCentre(id),
+				func = function()
+					Plugin.ToggleCentre(id)
+				end,
+			}, level)
+		end
+	end)
+	elibHooked = menu.UIDropDownMenu_AddButton
 end

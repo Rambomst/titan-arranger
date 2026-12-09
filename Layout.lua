@@ -124,19 +124,41 @@ local function chainLeftToRight(list, base, start)
 	end
 end
 
-function Layout.Apply()
+-- A plugin with a secure frame anchored to it is protected, and moving it in combat would be blocked.
+local function anyProtected(all)
+	for _, g in pairs(all) do
+		for _, side in ipairs(Model.SIDES) do
+			for _, id in ipairs(g[side]) do
+				if T.Button(id):IsProtected() then
+					return true
+				end
+			end
+		end
+	end
+	return false
+end
+
+-- afterTitan: Titan's ShowPlugins has just placed every plugin its own way. In combat Arranger otherwise leaves the
+-- plugins be, as Titan's Justify does (its issue 856), and catches up when the fight ends. But Titan does run
+-- ShowPlugins in combat (an LDB plugin created mid-fight, a UI scale change), which put centre plugins next to the
+-- left ones and dropped margins until the fight ended; so after that the layout goes straight back on, unless a
+-- plugin is protected.
+function Layout.Apply(afterTitan)
 	local A = ns.A
 	if not A.active or not T.Ready() then
 		return
 	end
-	-- Titan's own Justify stays out of combat too (its issue 856).
-	if InCombatLockdown() then
-		pending = true
-		return
-	end
-	pending = false
-	local scale = tonumber(Titan_G.vars.PanelGet("Scale")) or 1
 	local all = groupsByBar()
+	if InCombatLockdown() then
+		-- Titan skipped its own Justify, so the pass after the fight runs either way.
+		pending = true
+		if not afterTitan or anyProtected(all) then
+			return
+		end
+	else
+		pending = false
+	end
+	local scale = tonumber(Titan_G.vars.PanelGet("Scale")) or 1
 	for _, bar in ipairs(T.Bars()) do
 		local g = all[bar.name]
 		if g then
@@ -182,6 +204,18 @@ end
 
 -- Older name, kept for the hooks.
 Layout.Center = Layout.Apply
+
+-- After a fight in which a layout was held back: Titan's own Justify, which it skips in combat, then Arranger's
+-- layout through the hook on it.
+function Layout.AfterCombat()
+	if InCombatLockdown() then
+		return
+	end
+	Titan_G.bars.Justify()
+	if pending then
+		Layout.Apply()
+	end
+end
 
 -- Titan appends a plugin it shows at the end of its list, which can put a left plugin after centre ones, where it
 -- would hang off them. Returns true when the list had to be put back in order.

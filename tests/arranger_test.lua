@@ -225,6 +225,75 @@ local function near(a, b, slack, what)
 	end
 end
 
+-- A stand-in for a Blizzard menu description that records what is put on it, in order, each entry a description of
+-- its own for submenus. Its methods come through a metatable, as a real description's do.
+local FakeMenu = {}
+FakeMenu.__index = FakeMenu
+
+local function fakeMenu()
+	return setmetatable({ entries = {} }, FakeMenu)
+end
+
+local function put(menu, kind, text, isSelected, setSelected)
+	local entry = setmetatable(
+		{ entries = {}, kind = kind, text = text, isSelected = isSelected, setSelected = setSelected },
+		FakeMenu
+	)
+	menu.entries[#menu.entries + 1] = entry
+	return entry
+end
+
+function FakeMenu:CreateTitle(text)
+	return put(self, "title", text)
+end
+function FakeMenu:CreateDivider()
+	return put(self, "divider")
+end
+function FakeMenu:CreateSpacer()
+	return put(self, "spacer")
+end
+function FakeMenu:CreateButton(text, onClick)
+	return put(self, "button", text, nil, onClick)
+end
+function FakeMenu:CreateCheckbox(text, isSelected, setSelected)
+	return put(self, "checkbox", text, isSelected, setSelected)
+end
+function FakeMenu:CreateRadio(text, isSelected, setSelected)
+	return put(self, "radio", text, isSelected, setSelected)
+end
+function FakeMenu:AddInitializer() end
+function FakeMenu:SetScrollMode() end
+function FakeMenu:SetEnabled() end
+
+-- The first entry, submenus included, whose text is text (or starts with it, with prefix), and the entry after it.
+function FakeMenu:find(text, prefix)
+	for i, e in ipairs(self.entries) do
+		if e.text == text or (prefix and type(e.text) == "string" and e.text:sub(1, #text) == text) then
+			return e, self.entries[i + 1]
+		end
+		local a, b = e:find(text, prefix)
+		if a then
+			return a, b
+		end
+	end
+end
+
+-- Builds a plugin's or bar's right-click menu with Titan's own code, on a FakeMenu in place of Blizzard's.
+local function menuOf(s, frame)
+	local G = s.G
+	local root = fakeMenu()
+	local real = G.MenuUtil.CreateContextMenu
+	G.MenuUtil.CreateContextMenu = function(owner, generator, ...)
+		generator(owner, root, ...)
+		return root
+	end
+	s:run(function()
+		G.TitanPanelRightClickMenu_Toggle(frame)
+	end)
+	G.MenuUtil.CreateContextMenu = real
+	return root
+end
+
 local scenarios = {}
 local function scenario(name, fn)
 	scenarios[#scenarios + 1] = { name = name, fn = fn }
@@ -1313,6 +1382,279 @@ scenario("auto-hide bars stay out while arranging, and slide away again once the
 	assert(not out(), "the bar did not slide away after arranging")
 	return s
 end)
+
+-- Titan's own label for its Display on Right Side checkbox.
+local function titanLabel(s)
+	return s.G.LibStub("AceLocale-3.0"):GetLocale("Titan", true)["TITAN_CLOCK_MENU_DISPLAY_ON_RIGHT_SIDE"]
+end
+
+-- The first left plugin whose registry passes test.
+local function leftPlugin(s, test)
+	for _, id in ipairs(s:groups("Bar").left) do
+		local reg = s.G.Titan_G.plugins.Get(id)
+		if reg and (not test or test(reg)) then
+			return id
+		end
+	end
+end
+
+scenario(
+	"a plugin's right-click menu has Display in Centre after Display on Right Side, and it moves the plugin",
+	function()
+		local s = boot()
+		local G = s.G
+		local id = leftPlugin(s, function(reg)
+			return reg.menuContextFunction ~= nil
+		end)
+		assert(id, "no left plugin with a context menu")
+		local RIGHT, CENTRE = titanLabel(s), s.ns.L.DISPLAY_IN_CENTRE
+		assert(RIGHT, "Titan's Display on Right Side label not found")
+		local function boxes()
+			local right, after = menuOf(s, s:button(id)):find(RIGHT)
+			assert(right, "no Display on Right Side in " .. id .. "'s menu")
+			assert(after and after.kind == "checkbox" and after.text == CENTRE, "Display in Centre does not follow it")
+			return right, after
+		end
+		local right, centre = boxes()
+		assert(not centre.isSelected(), "Display in Centre ticked for a left plugin")
+		s:run(function()
+			centre.setSelected()
+		end)
+		same(s:groups("Bar").center, { id }, "centre after ticking Display in Centre")
+		local bl, _, br = s:rect(s:barFrame("Bar"))
+		local l, _, r = s:rect(s:button(id))
+		near((l + r) / 2, (bl + br) / 2, 1.5, "centre plugin's middle")
+		right, centre = boxes()
+		assert(centre.isSelected(), "Display in Centre not ticked for a centre plugin")
+		assert(not right.isSelected(), "Display on Right Side ticked for a centre plugin")
+		-- Titan's own checkbox takes it to the right, and Arranger's brings it back to the centre.
+		s:run(function()
+			right.setSelected()
+		end)
+		local g = s:groups("Bar")
+		assert(#g.center == 0 and g.right[#g.right] == id, id .. " not at the inner end of the right side")
+		right, centre = boxes()
+		assert(right.isSelected() and not centre.isSelected(), "the checkboxes do not show the right side")
+		s:run(function()
+			centre.setSelected()
+		end)
+		same(s:groups("Bar").center, { id }, "centre after coming back from the right")
+		assert(not G.Titan_G.plugins.GetVar(id, "DisplayOnRightSide"), id .. " still marked right")
+		-- Unticked, it goes to the inner end of the left side, as unticking Titan's checkbox does.
+		_, centre = boxes()
+		s:run(function()
+			centre.setSelected()
+		end)
+		g = s:groups("Bar")
+		assert(#g.center == 0 and g.left[#g.left] == id, id .. " not at the inner end of the left side")
+		-- Blizzard's real menu builds it without an error.
+		s:run(function()
+			G.TitanPanelRightClickMenu_Toggle(s:button(id))
+		end)
+		s:run(function()
+			G.Titan_Menu.CloseMenus()
+		end)
+		return s
+	end
+)
+
+scenario("each plugin in a bar's Plugins menu has Display in Centre, also for one on no bar", function()
+	local s = boot()
+	local G = s.G
+	local RIGHT, CENTRE = titanLabel(s), s.ns.L.DISPLAY_IN_CENTRE
+	local id = leftPlugin(s)
+	local function boxes(pid)
+		local entry = menuOf(s, s:barFrame("Bar")):find(G.Titan_G.plugins.Get(pid).menuText, true)
+		assert(entry, "no entry for " .. pid .. " in the bar's Plugins menu")
+		local right, after = entry:find(RIGHT)
+		assert(right, "no Display on Right Side for " .. pid)
+		assert(after and after.text == CENTRE, "Display in Centre does not follow it for " .. pid)
+		return right, after
+	end
+	local _, centre = boxes(id)
+	s:run(function()
+		centre.setSelected()
+	end)
+	same(s:groups("Bar").center, { id }, "centre after ticking it in the bar's menu")
+	-- A plugin on no bar takes the centre for when it is shown again.
+	local hidden = s.ns.Panel.TrayIds()[1]
+	assert(hidden, "no plugin on no bar")
+	_, centre = boxes(hidden)
+	s:run(function()
+		centre.setSelected()
+	end)
+	assert(not s:index(hidden), hidden .. " was put on a bar")
+	assert(s.A:CenterFlags()[hidden], hidden .. " has no centre flag")
+	s:run(function()
+		G.Titan_G.plugins.AddOnBar("Bar", hidden)
+	end)
+	same(s:groups("Bar").center, { id, hidden }, "centre after Titan shows the plugin")
+	return s
+end)
+
+scenario("the older dropdown menus get Display in Centre after Display on Right Side", function()
+	local s = boot()
+	local G = s.G
+	local id = leftPlugin(s, function(reg)
+		return reg.controlVariables and reg.controlVariables.DisplayOnRightSide
+	end)
+	assert(id, "no left plugin with Display on Right Side")
+	local added = {}
+	local real = G.UIDropDownMenu_AddButton
+	G.UIDropDownMenu_AddButton = function(info)
+		added[#added + 1] = info
+	end
+	s:run(function()
+		G.TitanPanelRightClickMenu_AddToggleRightSide(id, 1)
+	end)
+	G.UIDropDownMenu_AddButton = real
+	assert(#added == 2, "expected Titan's item and Arranger's, got " .. #added)
+	assert(added[1].text == titanLabel(s), "Titan's item is not first")
+	assert(added[2].text == s.ns.L.DISPLAY_IN_CENTRE and not added[2].checked, "Display in Centre not added unticked")
+	s:run(function()
+		added[2].func()
+	end)
+	same(s:groups("Bar").center, { id }, "centre after choosing it in the dropdown")
+	return s
+end)
+
+scenario("Elib's menus, as Titan Panel [Spacer] builds them, get Display in Centre", function()
+	local s = boot()
+	local G = s.G
+	local RIGHT, CENTRE = titanLabel(s), s.ns.L.DISPLAY_IN_CENTRE
+	local id = leftPlugin(s)
+	-- A stand-in for Elib's dropdown library, loaded after Arranger as Spacer's copy is.
+	local lib = G.LibStub:NewLibrary("ElioteDropDownMenu-1.0", 1)
+	local added = {}
+	lib.UIDropDownMenu_AddButton = function(info)
+		added[#added + 1] = info
+	end
+	s:run(function()
+		G.Titan_G.bars.ShowPlugins("test")
+	end)
+	local function spacerMenu()
+		added = {}
+		s:run(function()
+			lib.UIDropDownMenu_AddButton({ text = RIGHT, arg1 = id, func = function() end })
+		end)
+		return added
+	end
+	local items = spacerMenu()
+	assert(#items == 2 and items[2].text == CENTRE, "Display in Centre not added after Spacer's checkbox")
+	s:run(function()
+		items[2].func()
+	end)
+	same(s:groups("Bar").center, { id }, "centre after choosing it in Spacer's menu")
+	assert(spacerMenu()[2].checked, "Display in Centre not ticked for a centre plugin")
+	-- Elib's own menus pass no plugin id, and get nothing.
+	added = {}
+	s:run(function()
+		lib.UIDropDownMenu_AddButton({ text = RIGHT, func = function() end })
+	end)
+	assert(#added == 1, "an item was added to a menu with no plugin id")
+	-- A newer copy of the library replaces the function; Titan's next layout hooks that one too.
+	lib.UIDropDownMenu_AddButton = function(info)
+		added[#added + 1] = info
+	end
+	s:run(function()
+		G.Titan_G.bars.ShowPlugins("test")
+	end)
+	assert(#spacerMenu() == 2, "the newer copy was not hooked")
+	return s
+end)
+
+scenario(
+	"Titan's Shift Left and Shift Right, which Spacer's Move Left and Move Right call, step through the centre",
+	function()
+		local s = boot()
+		local G = s.G
+		assert(G.Titan_G.plugins.ShiftLeft == G.TitanUtils_ShiftButtonOnBarLeft, "Shift Left has two versions")
+		assert(G.Titan_G.plugins.ShiftRight == G.TitanUtils_ShiftButtonOnBarRight, "Shift Right has two versions")
+		local left = s:groups("Bar").left
+		assert(#left >= 2, "need two left plugins")
+		local id = left[#left]
+		local function move(name)
+			s:run(function()
+				G[name](id)
+			end)
+		end
+		move("TitanUtils_ShiftButtonOnBarRight")
+		same(s:groups("Bar").center, { id }, "centre after Move Right at the end of the left side")
+		move("TitanUtils_ShiftButtonOnBarRight")
+		local g = s:groups("Bar")
+		assert(#g.center == 0 and g.right[#g.right] == id, id .. " not the inner right plugin")
+		assert(G.Titan_G.plugins.GetVar(id, "DisplayOnRightSide"), id .. " not marked right")
+		move("TitanUtils_ShiftButtonOnBarLeft")
+		same(s:groups("Bar").center, { id }, "centre after Move Left from the right side")
+		move("TitanUtils_ShiftButtonOnBarLeft")
+		g = s:groups("Bar")
+		assert(#g.center == 0 and g.left[#g.left] == id, id .. " not back at the end of the left side")
+		-- Inside an area it is still one place, as before.
+		s:run(function()
+			G.Titan_G.plugins.ShiftLeft(id)
+		end)
+		assert(s:groups("Bar").left[#left - 1] == id, id .. " did not move one place left")
+		assert(not s.A.arranging, "a shift started arranging")
+		return s
+	end
+)
+
+scenario(
+	"a layout Titan redoes in combat keeps the centre and margins, and Titan's justify is back after it",
+	function()
+		local s = boot()
+		local G = s.G
+		s:arrange()
+		local mover = s:groups("Bar").left[1]
+		local bl, _, br = s:rect(s:barFrame("Bar"))
+		s:drag(mover, (bl + br) / 2, s:barMid("Bar"))
+		local spaced = s:groups("Bar").right[1]
+		s:run(function()
+			s.A:SetGap(spaced, "right", 20)
+			s.A:Exit()
+		end)
+		s:advance()
+		local firstLeft = s:groups("Bar").left[1]
+		local leftEdge = s:rect(s:button(firstLeft))
+		local _, _, spacedRight = s:rect(s:button(spaced))
+		local function centreOff()
+			local l, _, r = s:rect(s:button(mover))
+			return (l + r) / 2 - (bl + br) / 2
+		end
+		-- An LDB plugin appearing mid-fight makes Titan lay every plugin out again.
+		s.sim:enterCombat()
+		s:run(function()
+			G.LibStub("LibDataBroker-1.1"):NewDataObject("ArrangerCombatBroker", {
+				type = "data source",
+				label = "Late",
+				text = "1",
+			})
+		end)
+		s:advance(0.5)
+		assert(G.Titan_G.plugins.IsRegistered("ArrangerCombatBroker"), "Titan did not take the LDB object")
+		near(centreOff(), 0, 1.5, "centre plugin's middle after Titan's layout in combat")
+		local _, _, r = s:rect(s:button(spaced))
+		near(r, spacedRight, 0.5, "margin after Titan's layout in combat")
+		s.sim:leaveCombat()
+		s:advance()
+		near(s:rect(s:button(firstLeft)), leftEdge, 0.5, "first left plugin after the fight")
+		-- A protected plugin is not moved in combat: Titan's own layout stands until the fight ends.
+		local button = s:button(mover)
+		button.IsProtected = function()
+			return true
+		end
+		s.sim:enterCombat()
+		s:run(function()
+			G.Titan_G.bars.ShowPlugins("test in combat")
+		end)
+		assert(math.abs(centreOff()) > 20, "a protected plugin was moved in combat")
+		button.IsProtected = nil
+		s.sim:leaveCombat()
+		s:advance()
+		near(centreOff(), 0, 1.5, "centre plugin's middle after the fight")
+		return s
+	end
+)
 
 scenario("every client surface, in and out of combat and across a reload, with arranging on", function()
 	local s = boot()
