@@ -1447,10 +1447,24 @@ scenario(
 		end)
 		g = s:groups("Bar")
 		assert(#g.center == 0 and g.left[#g.left] == id, id .. " not at the inner end of the left side")
-		-- Blizzard's real menu builds it without an error.
+		-- Blizzard's real menu gets the same entries as the stand-in, Display in Centre included.
+		local reg = G.Titan_G.plugins.Get(id)
+		local generator, root = reg.menuContextFunction, nil
+		reg.menuContextFunction = function(owner, description, ...)
+			root = description
+			return generator(owner, description, ...)
+		end
 		s:run(function()
 			G.TitanPanelRightClickMenu_Toggle(s:button(id))
 		end)
+		reg.menuContextFunction = generator
+		assert(root, "Blizzard's menu was not built")
+		local count = 0
+		for _ in root:EnumerateElementDescriptions() do
+			count = count + 1
+		end
+		local want = #menuOf(s, s:button(id)).entries
+		assert(count == want, "Blizzard's menu has " .. count .. " entries, the stand-in " .. want)
 		s:run(function()
 			G.Titan_Menu.CloseMenus()
 		end)
