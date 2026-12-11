@@ -1,0 +1,12 @@
+schema = 1
+name = "Titan Panel [Arranger]"
+repository = "Rambomst/titan-arranger"
+changelog = "CHANGELOG.md"
+
+[package]
+folder = "TitanArranger"
+suffix = "-forever"
+files = ["TitanArranger.toc", "Adapter.lua", "Bindings.xml", "Core.lua", "Drag.lua", "Layout.lua", "Locale.lua", "Model.lua", "Overlays.lua", "Panel.lua", "Plugin.lua", "Popup.lua", "Theme.lua", "LICENSE"]
+toc = "TitanArranger.toc"
+flavor = "forever"
+interface = 16001
